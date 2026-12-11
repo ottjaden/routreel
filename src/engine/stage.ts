@@ -1,7 +1,7 @@
 import * as maplibregl from 'maplibre-gl'
 import type { Map as MLMap } from 'maplibre-gl'
 import type { Project } from '../types'
-import { mapStyleById } from '../lib/mapStyles'
+import { mapStyleById, satelliteSource, SAT_LAYER } from '../lib/mapStyles'
 import { renderStateAt, type FrameState } from './renderState'
 import type { Timeline } from './timeline'
 import { drawOverlay, drawSpace, type DrawEnv } from './draw'
@@ -26,8 +26,11 @@ export class Stage {
   private disposeAsset: () => void
   private exporting = false
   private prefetcher: TilePrefetcher
-  /** Stop indices whose tiles were already requested for this timeline. */
-  private prefetched = new Set<number>()
+  /** Camera positions sampled over the whole timeline (for tile prefetching). */
+  private plan: { t: number; center: [number, number]; zoom: number; pitch: number }[] = []
+  private planned = false
+  private lastUrgent = -Infinity
+  private satTileSize = 256
 
   constructor(container: HTMLDivElement, overlay: HTMLCanvasElement, bg: HTMLCanvasElement, project: Project, pixelRatio: number) {
     this.overlay = overlay
@@ -44,10 +47,19 @@ export class Stage {
       attributionControl: false,
       pixelRatio,
       fadeDuration: 0,
+      // Keep plenty of tiles in memory, so revisited places show up instantly.
+      maxTileCacheSize: 1200,
       canvasContextAttributes: { preserveDrawingBuffer: true, antialias: true },
     })
     this.prefetcher = new TilePrefetcher(this.map)
     this.map.on('style.load', () => this.onStyleLoad())
+    // Vector styles learn their tile URLs from TileJSON after the style loads: plan again then.
+    this.map.on('sourcedata', (e) => {
+      if (e.sourceDataType === 'metadata' && e.sourceId !== 'rr-countries') {
+        this.planned = false
+        this.prefetchAll()
+      }
+    })
     // When tiles stream in while paused, refresh the overlay (frosted panels sample the map).
     this.map.on('idle', () => {
       if (!this.exporting) this.drawOverlayOnly()
@@ -115,6 +127,9 @@ export class Stage {
     }
     this.countryState.clear()
     this.styleReady = true
+    this.satTileSize = 256
+    this.planned = false
+    this.prefetchAll()
     this.drawBackground()
     this.renderAt(this.time)
   }
@@ -139,30 +154,60 @@ export class Stage {
 
   setTimeline(tl: Timeline) {
     if (tl !== this.tl) {
-      this.prefetched.clear()
       this.prefetcher.reset()
+      this.planned = false
+      this.lastUrgent = -Infinity
+      this.plan = []
+      for (let t = 0; t <= tl.duration; t += 200) {
+        const c = renderStateAt(tl, t).camera
+        this.plan.push({ t, center: c.center, zoom: c.zoom, pitch: c.pitch })
+      }
     }
     this.tl = tl
+    this.prefetchAll()
   }
 
-  /** Request tiles for stops coming up within the next few seconds. */
+  /**
+   * Queue every tile the whole video will show, in chronological order, as soon
+   * as the timeline is known. The browser loads them in the background while the
+   * user edits or watches, so later stops (e.g. after a long flight) are ready.
+   */
+  private prefetchAll() {
+    const tl = this.tl
+    if (!tl || !this.styleReady || this.planned || this.exporting) return
+    this.planned = true
+    const { w, h } = tl.design
+    for (const p of this.plan) this.prefetcher.around(p.center, p.zoom, w, h, p.pitch)
+  }
+
+  /** While playing, move the tiles of the next ~20 s to the front of the queue. */
   private prefetchAhead(t: number) {
     const tl = this.tl
     if (!tl || !this.styleReady) return
+    if (Math.abs(t - this.lastUrgent) < 1500 && t >= this.lastUrgent) return
+    this.lastUrgent = t
     const { w, h } = tl.design
-    tl.stops.forEach((st, i) => {
-      if (this.prefetched.has(i) || st.arriveT < t - 1000 || st.arriveT > t + 9000) return
-      this.prefetched.add(i)
-      const c: [number, number] = [st.stop.lng, st.stop.lat]
-      this.prefetcher.around(c, st.zoom, w, h, tl.pitch)
-      this.prefetcher.around(c, st.zoom - 1, w, h, tl.pitch)
-      // The zoomed-out middle of a long flight towards this stop.
-      const leg = tl.legs[i - 1]
-      if (leg && leg.bump > 0.5) {
-        const mid = leg.coords[Math.floor(leg.coords.length / 2)]
-        this.prefetcher.around(mid, leg.zMid, w, h, 0)
-      }
-    })
+    // Furthest first, so the nearest end up at the very front.
+    const ahead = this.plan.filter((p) => p.t >= t - 200 && p.t <= t + 20000).reverse()
+    for (const p of ahead) this.prefetcher.around(p.center, p.zoom, w, h, p.pitch, true)
+  }
+
+  /** Tiles still queued or loading (for tests). */
+  get prefetchPending() {
+    return this.prefetcher.pending
+  }
+
+  /** Swap the satellite source's tile size without reloading the whole style. */
+  private setSatelliteTileSize(size: number) {
+    const map = this.map
+    if (this.project.style.mapStyle !== 'satellite' || !this.styleReady || this.satTileSize === size) return
+    const layer = map.getStyle().layers.find((l) => l.id === SAT_LAYER)
+    if (!layer || !map.getSource('satellite')) return
+    map.removeLayer(SAT_LAYER)
+    map.removeSource('satellite')
+    map.addSource('satellite', satelliteSource(size))
+    map.addLayer(layer, map.getLayer('rr-country-fill') ? 'rr-country-fill' : undefined)
+    this.satTileSize = size
   }
 
   setPixelRatio(pr: number) {
@@ -268,11 +313,13 @@ export class Stage {
   // ---------------------------------------------------------------- export --
   beginExport(scale: number) {
     this.exporting = true
+    this.setSatelliteTileSize(128)
     this.map.setPixelRatio(scale)
   }
 
   endExport() {
     this.exporting = false
+    this.setSatelliteTileSize(256)
     this.map.setPixelRatio(this.pr)
     this.resizeCanvases()
     this.renderAt(this.time)

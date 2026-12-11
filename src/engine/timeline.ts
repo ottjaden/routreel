@@ -125,8 +125,8 @@ function bboxMerc(points: LngLat[]) {
 
 /** Travel time per leg, before the global speed factor. */
 export function travelDuration(km: number, mode: TransportMode) {
-  const base = 1000 + 520 * Math.log(1 + km / 120)
-  return clamp(base, mode === 'plane' ? 1600 : 1000, 3200)
+  const base = 800 + 420 * Math.log(1 + km / 120)
+  return clamp(base, mode === 'plane' ? 1400 : 800, 2700)
 }
 
 const placeKey = (s: Stop) => `${s.lng.toFixed(3)},${s.lat.toFixed(3)}`
@@ -158,10 +158,10 @@ export function buildTimeline(project: Project, legGeoms: LegGeometry[]): Timeli
   })
 
   // --- Time layout -------------------------------------------------------------
-  const INTRO = 1200 * holdScale
-  const ARRIVE_HOLD = 650 * holdScale
-  const PHOTO_EXTRA = 1500 * holdScale
-  const DEPART_LEAD = 150 * holdScale
+  const INTRO = 1000 * holdScale
+  const ARRIVE_HOLD = 350 * holdScale
+  const PHOTO_EXTRA = 1300 * holdScale
+  const DEPART_LEAD = 80 * holdScale
   const OUTRO_FLY = 2600
   const OUTRO_HOLD = 3200
 

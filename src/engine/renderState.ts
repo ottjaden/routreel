@@ -19,8 +19,6 @@ export interface FrameState {
   }
   /** `pin` = dot visibility (stays once reached), `appear` = name visibility. */
   labels: { track: LabelTrack; pin: number; appear: number; highlight: number }[]
-  /** "+485 km" shown under the destination on arrival. */
-  legDistance: null | { lngLat: LngLat; km: number; appear: number }
   photos: { src: string; lngLat: LngLat; name: string; appear: number; side: 1 | -1 }[]
   counter: null | { km: number; countries: number; opacity: number; pulse: number }
   endCard: null | { appear: number }
@@ -128,8 +126,8 @@ export function renderStateAt(tl: Timeline, tRaw: number): FrameState {
   // --- Vehicle ----------------------------------------------------------------
   for (const leg of legs) {
     if (leg.tEnd - leg.tStart <= 0) continue
-    const fadeIn = ramp(t, leg.tStart - 300, leg.tStart)
-    const fadeOut = 1 - ramp(t, leg.tEnd + 100, leg.tEnd + 400)
+    const fadeIn = ramp(t, leg.tStart - 200, leg.tStart)
+    const fadeOut = 1 - ramp(t, leg.tEnd + 50, leg.tEnd + 260)
     const opacity = Math.min(fadeIn, fadeOut)
     if (opacity <= 0) continue
     const s = legProgress[leg.index]
@@ -161,14 +159,6 @@ export function renderStateAt(tl: Timeline, tRaw: number): FrameState {
     })
     .filter((l) => l.pin > 0)
 
-  // --- Leg distance pop-up on arrival -------------------------------------------
-  let legDistance: FrameState['legDistance'] = null
-  for (const leg of legs) {
-    if (leg.tEnd - leg.tStart <= 0) continue
-    const a = window01(t, leg.tEnd + 50, leg.tEnd + 1300, 250, 350)
-    if (a > 0) legDistance = { lngLat: [leg.to.lng, leg.to.lat], km: leg.countKm, appear: a }
-  }
-
   // --- Photos -----------------------------------------------------------------
   const photos = tl.photos
     .map((p) => ({ src: p.src, lngLat: p.lngLat, name: p.name, side: p.side, appear: window01(t, p.t0, p.t1, 480, 420) }))
@@ -196,5 +186,5 @@ export function renderStateAt(tl: Timeline, tRaw: number): FrameState {
   const countryState: Record<string, number> = {}
   for (const c of tl.countryTimes) countryState[c.code] = ramp(t, c.t, c.t + 700)
 
-  return { t, camera, legProgress, vehicle, labels, legDistance, photos, counter, endCard, countries: countryState }
+  return { t, camera, legProgress, vehicle, labels, photos, counter, endCard, countries: countryState }
 }
