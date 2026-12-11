@@ -128,8 +128,8 @@ export function renderStateAt(tl: Timeline, tRaw: number): FrameState {
   // --- Vehicle ----------------------------------------------------------------
   for (const leg of legs) {
     if (leg.tEnd - leg.tStart <= 0) continue
-    const fadeIn = ramp(t, leg.tStart - 450, leg.tStart)
-    const fadeOut = 1 - ramp(t, leg.tEnd + 200, leg.tEnd + 650)
+    const fadeIn = ramp(t, leg.tStart - 300, leg.tStart)
+    const fadeOut = 1 - ramp(t, leg.tEnd + 100, leg.tEnd + 400)
     const opacity = Math.min(fadeIn, fadeOut)
     if (opacity <= 0) continue
     const s = legProgress[leg.index]
@@ -154,9 +154,9 @@ export function renderStateAt(tl: Timeline, tRaw: number): FrameState {
     .map((track) => {
       const pin = ramp(t, track.revealT, track.revealT + 550)
       let appear = endNames
-      for (const [a, b] of track.visible) appear = Math.max(appear, window01(t, a, b, 550, 600))
+      for (const [a, b] of track.visible) appear = Math.max(appear, window01(t, a, b, 400, 450))
       let highlight = 0
-      for (const [a, b] of track.active) highlight = Math.max(highlight, window01(t, a, b, 380, 450))
+      for (const [a, b] of track.active) highlight = Math.max(highlight, window01(t, a, b, 300, 350))
       return { track, pin, appear, highlight }
     })
     .filter((l) => l.pin > 0)
@@ -165,7 +165,7 @@ export function renderStateAt(tl: Timeline, tRaw: number): FrameState {
   let legDistance: FrameState['legDistance'] = null
   for (const leg of legs) {
     if (leg.tEnd - leg.tStart <= 0) continue
-    const a = window01(t, leg.tEnd + 100, leg.tEnd + 1900, 350, 450)
+    const a = window01(t, leg.tEnd + 50, leg.tEnd + 1300, 250, 350)
     if (a > 0) legDistance = { lngLat: [leg.to.lng, leg.to.lat], km: leg.countKm, appear: a }
   }
 
@@ -189,7 +189,7 @@ export function renderStateAt(tl: Timeline, tRaw: number): FrameState {
   const counter = counterOpacity > 0 ? { km, countries, opacity: counterOpacity, pulse } : null
 
   // --- End card ---------------------------------------------------------------
-  const endAppear = ramp(t, tl.outroStart + 1700, tl.outroStart + 2600)
+  const endAppear = ramp(t, tl.outroStart + 1500, tl.outroStart + 2300)
   const endCard = endAppear > 0 ? { appear: endAppear } : null
 
   // --- Countries --------------------------------------------------------------

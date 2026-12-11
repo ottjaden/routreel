@@ -10,6 +10,8 @@ export interface DrawEnv {
   W: number
   H: number
   project: (ll: LngLat) => { x: number; y: number }
+  /** True if the point is on the far side of the globe. */
+  occluded: (ll: LngLat) => boolean
   mapCanvas?: HTMLCanvasElement | null
   mapPixelRatio: number
   style: StyleSettings
@@ -154,25 +156,37 @@ export function drawSpace(ctx: CanvasRenderingContext2D, W: number, H: number, d
 // Route lines
 // ---------------------------------------------------------------------------
 
-function legScreenPath(tl: Timeline, legIndex: number, progress: number, env: DrawEnv) {
+type Pt = { x: number; y: number }
+
+/** Screen polyline(s) of the drawn part of a leg, split where it goes behind the globe. */
+function legScreenPath(tl: Timeline, legIndex: number, progress: number, env: DrawEnv): Pt[][] {
   const leg = tl.legs[legIndex]
   const d = progress * leg.lengthKm
-  const pts: { x: number; y: number }[] = []
-  let last: { x: number; y: number } | null = null
-  for (let i = 0; i < leg.coords.length && leg.cum[i] < d; i++) {
-    const p = env.project(leg.coords[i])
-    if (!last || Math.abs(p.x - last.x) + Math.abs(p.y - last.y) > 0.75) {
-      pts.push(p)
+  const segs: Pt[][] = []
+  let cur: Pt[] = []
+  let last: Pt | null = null
+  const add = (ll: LngLat, force: boolean) => {
+    if (env.occluded(ll)) {
+      if (cur.length > 1) segs.push(cur)
+      cur = []
+      last = null
+      return
+    }
+    const p = env.project(ll)
+    if (force || !last || Math.abs(p.x - last.x) + Math.abs(p.y - last.y) > 0.75) {
+      cur.push(p)
       last = p
     }
   }
-  pts.push(env.project(pointAt(leg, d)))
-  return pts
+  for (let i = 0; i < leg.coords.length && leg.cum[i] < d; i++) add(leg.coords[i], false)
+  add(pointAt(leg, d), true)
+  if (cur.length > 1) segs.push(cur)
+  return segs
 }
 
-function strokePath(ctx: CanvasRenderingContext2D, pts: { x: number; y: number }[]) {
+function strokePath(ctx: CanvasRenderingContext2D, segs: Pt[][]) {
   ctx.beginPath()
-  pts.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)))
+  for (const pts of segs) pts.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)))
   ctx.stroke()
 }
 
@@ -184,22 +198,22 @@ function drawLines(ctx: CanvasRenderingContext2D, tl: Timeline, fs: FrameState, 
   for (const leg of tl.legs) {
     const prog = fs.legProgress[leg.index]
     if (prog <= 0) continue
-    const pts = legScreenPath(tl, leg.index, prog, env)
-    if (pts.length < 2) continue
+    const segs = legScreenPath(tl, leg.index, prog, env)
+    if (!segs.length) continue
     const isDashed = dashed && (leg.mode === 'plane' || leg.mode === 'boat')
 
     // Soft contrast casing
     ctx.setLineDash(isDashed ? [w * 2.4, w * 2] : [])
     ctx.strokeStyle = env.darkMap ? 'rgba(0,0,0,0.28)' : 'rgba(255,255,255,0.9)'
     ctx.lineWidth = w + (env.darkMap ? 3 : 3.5)
-    strokePath(ctx, pts)
+    strokePath(ctx, segs)
 
     // Main line with a gentle glow
     ctx.shadowColor = rgba(lineColor, env.darkMap ? 0.75 : 0.35)
     ctx.shadowBlur = env.darkMap ? 10 : 4
     ctx.strokeStyle = lineColor
     ctx.lineWidth = w
-    strokePath(ctx, pts)
+    strokePath(ctx, segs)
     ctx.shadowColor = 'transparent'
     ctx.setLineDash([])
 
@@ -209,6 +223,7 @@ function drawLines(ctx: CanvasRenderingContext2D, tl: Timeline, fs: FrameState, 
       ctx.lineCap = 'butt'
       const spacing = 11 + w * 1.5
       const half = w * 1.6 + 1.5
+      for (const pts of segs) {
       let acc = spacing / 2
       for (let i = 1; i < pts.length; i++) {
         const a = pts[i - 1], b = pts[i]
@@ -225,6 +240,7 @@ function drawLines(ctx: CanvasRenderingContext2D, tl: Timeline, fs: FrameState, 
         }
         acc -= seg
       }
+      }
       ctx.lineCap = 'round'
     }
   }
@@ -237,6 +253,7 @@ function drawLines(ctx: CanvasRenderingContext2D, tl: Timeline, fs: FrameState, 
 
 function drawPins(ctx: CanvasRenderingContext2D, fs: FrameState, env: DrawEnv) {
   for (const l of fs.labels) {
+    if (env.occluded(l.track.lngLat)) continue
     const p = env.project(l.track.lngLat)
     const a = easeOutBack(clamp01(l.pin))
     ctx.save()
@@ -305,7 +322,7 @@ function drawLabels(ctx: CanvasRenderingContext2D, fs: FrameState, env: DrawEnv)
   const M = 8
 
   // 1) Measure every label.
-  const items = fs.labels.filter((l) => l.appear > 0).map((l, order) => {
+  const items = fs.labels.filter((l) => l.appear > 0 && !env.occluded(l.track.lngLat)).map((l, order) => {
     const { track } = l
     const p = env.project(track.lngLat)
     const hl = easeOutCubic(l.highlight)
@@ -420,7 +437,7 @@ function drawLabels(ctx: CanvasRenderingContext2D, fs: FrameState, env: DrawEnv)
 
 function drawLegDistance(ctx: CanvasRenderingContext2D, fs: FrameState, env: DrawEnv) {
   const d = fs.legDistance
-  if (!d) return
+  if (!d || env.occluded(d.lngLat)) return
   const p = env.project(d.lngLat)
   const a = clamp01(d.appear)
   const font = FONT_STACK[env.style.font]
@@ -455,7 +472,7 @@ function drawPhotos(ctx: CanvasRenderingContext2D, fs: FrameState, env: DrawEnv)
   const font = FONT_STACK[env.style.font]
   for (const ph of fs.photos) {
     const img = getPhoto(ph.src)
-    if (!img) continue
+    if (!img || env.occluded(ph.lngLat)) continue
     const p = env.project(ph.lngLat)
     const cardW = 150, imgS = 134, cardH = imgS + 8 + 30
     let cx = p.x + ph.side * (cardW / 2 + 22)
@@ -588,7 +605,7 @@ function drawGroundVehicle(ctx: CanvasRenderingContext2D, mode: keyof typeof VEH
 
 function drawVehicle(ctx: CanvasRenderingContext2D, fs: FrameState, env: DrawEnv) {
   const v = fs.vehicle
-  if (!v) return
+  if (!v || env.occluded(v.pos)) return
   const p = env.project(v.pos)
   const a = env.project(v.ahead)
   const b = env.project(v.behind)

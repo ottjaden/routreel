@@ -111,7 +111,7 @@ export function Sidebar({ project, legs, dispatch, onExport }: { project: Projec
       <Section title="Animation">
         <div className="space-y-5">
           <Field label="Speed" value={`${anim.speed.toFixed(2).replace(/0$/, '')}×`}>
-            <Slider label="Speed" value={anim.speed} min={0.5} max={2} step={0.05} onChange={(v) => setAnim({ speed: v })} />
+            <Slider label="Speed" value={anim.speed} min={0.5} max={3} step={0.05} onChange={(v) => setAnim({ speed: v })} />
           </Field>
           <Field label="Camera tilt" value={`${anim.pitch}°`}>
             <Slider label="Camera tilt" value={anim.pitch} min={0} max={55} step={1} onChange={(v) => setAnim({ pitch: v })} />

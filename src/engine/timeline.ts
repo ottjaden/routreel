@@ -125,8 +125,8 @@ function bboxMerc(points: LngLat[]) {
 
 /** Travel time per leg, before the global speed factor. */
 export function travelDuration(km: number, mode: TransportMode) {
-  const base = 1500 + 950 * Math.log(1 + km / 80)
-  return clamp(base, mode === 'plane' ? 2600 : 1500, 5000)
+  const base = 1000 + 520 * Math.log(1 + km / 120)
+  return clamp(base, mode === 'plane' ? 1600 : 1000, 3200)
 }
 
 const placeKey = (s: Stop) => `${s.lng.toFixed(3)},${s.lat.toFixed(3)}`
@@ -158,12 +158,12 @@ export function buildTimeline(project: Project, legGeoms: LegGeometry[]): Timeli
   })
 
   // --- Time layout -------------------------------------------------------------
-  const INTRO = 1700 * holdScale
-  const ARRIVE_HOLD = 1500 * holdScale
-  const PHOTO_EXTRA = 1700 * holdScale
-  const DEPART_LEAD = 350 * holdScale
-  const OUTRO_FLY = 3000
-  const OUTRO_HOLD = 3800
+  const INTRO = 1200 * holdScale
+  const ARRIVE_HOLD = 650 * holdScale
+  const PHOTO_EXTRA = 1500 * holdScale
+  const DEPART_LEAD = 150 * holdScale
+  const OUTRO_FLY = 2600
+  const OUTRO_HOLD = 3200
 
   const timings: StopTiming[] = []
   const legs: LegTrack[] = []
@@ -212,10 +212,10 @@ export function buildTimeline(project: Project, legGeoms: LegGeometry[]): Timeli
     const key = placeKey(s)
     // Reveal destination labels as soon as the leg towards them starts.
     const revealT = i === 0 ? 250 : (legs[i - 1]?.tStart ?? tm.arriveT) + 150
-    const activeEnd = i === timings.length - 1 ? outroStart + 600 : tm.departT + 500
+    const activeEnd = i === timings.length - 1 ? outroStart + 600 : tm.departT + 300
     // The name stays until the vehicle is well on its way to the next stop, then fades.
     const next = legs[i]
-    const visibleEnd = next ? next.tStart + Math.max(900, (next.tEnd - next.tStart) * 0.55) : outroStart + 900
+    const visibleEnd = next ? next.tStart + Math.max(500, (next.tEnd - next.tStart) * 0.55) : outroStart + 900
     let l = labelMap.get(key)
     if (!l) {
       l = { key, lngLat: [s.lng, s.lat], name: s.name, countryCode: s.countryCode, date: s.date, revealT, active: [], visible: [], side: 1 }
@@ -248,7 +248,7 @@ export function buildTimeline(project: Project, legGeoms: LegGeometry[]): Timeli
       if (!tm.stop.photo) return
       const l = labelMap.get(placeKey(tm.stop))
       const t0 = tm.arriveT + 250 * holdScale
-      photos.push({ src: tm.stop.photo, lngLat: [tm.stop.lng, tm.stop.lat], name: tm.stop.name, t0, t1: t0 + PHOTO_EXTRA + 700 * holdScale, side: (l ? -l.side : 1) as 1 | -1 })
+      photos.push({ src: tm.stop.photo, lngLat: [tm.stop.lng, tm.stop.lat], name: tm.stop.name, t0, t1: t0 + PHOTO_EXTRA + 400 * holdScale, side: (l ? -l.side : 1) as 1 | -1 })
     })
   }
 
@@ -268,8 +268,20 @@ export function buildTimeline(project: Project, legGeoms: LegGeometry[]): Timeli
   const bb = all.length ? bboxMerc(all) : { minX: 0.45, minY: 0.3, maxX: 0.55, maxY: 0.4 }
   // Leave horizontal room for labels and the top for the end card.
   const ovFit = fitZoom(bb.minX, bb.minY, bb.maxX, bb.maxY, design.w * 0.8, design.h * 0.68, Math.min(design.w, design.h) * 0.06)
-  const ovZoom = clamp(ovFit, 0.4, 10)
-  const ovCenter: LngLat = [((bb.minX + bb.maxX) / 2 - 0.5) * 360, unmercLat((bb.minY + bb.maxY) / 2)]
+  // On the globe, zooming out further than ~1.1 only makes the planet smaller.
+  const ovZoom = clamp(ovFit, 1.1, 10)
+  let ovCenter: LngLat = [((bb.minX + bb.maxX) / 2 - 0.5) * 360, unmercLat((bb.minY + bb.maxY) / 2)]
+  if (bb.maxX - bb.minX > 1 / 3 && stops.length) {
+    // World-spanning trips: look at the globe from the spherical centroid of all stops.
+    let x = 0, y = 0, z = 0
+    for (const st of stops) {
+      const la = (st.lat * Math.PI) / 180, lo = (st.lng * Math.PI) / 180
+      x += Math.cos(la) * Math.cos(lo)
+      y += Math.cos(la) * Math.sin(lo)
+      z += Math.sin(la)
+    }
+    ovCenter = [(Math.atan2(y, x) * 180) / Math.PI, (Math.atan2(z, Math.hypot(x, y)) * 180) / Math.PI]
+  }
   // Leave room for the end card at the top.
   const overview: Camera = { center: ovCenter, zoom: ovZoom, pitch: 0, bearing: 0, padTop: design.h * 0.22 }
   const first = stops[0]

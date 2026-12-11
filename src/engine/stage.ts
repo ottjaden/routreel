@@ -6,6 +6,7 @@ import { renderStateAt, type FrameState } from './renderState'
 import type { Timeline } from './timeline'
 import { drawOverlay, drawSpace, type DrawEnv } from './draw'
 import { onAssetLoaded } from './assets'
+import { TilePrefetcher } from './prefetch'
 
 /**
  * Owns the MapLibre map and the overlay canvas, and draws any point in time
@@ -24,6 +25,9 @@ export class Stage {
   private styleReady = false
   private disposeAsset: () => void
   private exporting = false
+  private prefetcher: TilePrefetcher
+  /** Stop indices whose tiles were already requested for this timeline. */
+  private prefetched = new Set<number>()
 
   constructor(container: HTMLDivElement, overlay: HTMLCanvasElement, bg: HTMLCanvasElement, project: Project, pixelRatio: number) {
     this.overlay = overlay
@@ -42,6 +46,7 @@ export class Stage {
       fadeDuration: 0,
       canvasContextAttributes: { preserveDrawingBuffer: true, antialias: true },
     })
+    this.prefetcher = new TilePrefetcher(this.map)
     this.map.on('style.load', () => this.onStyleLoad())
     // When tiles stream in while paused, refresh the overlay (frosted panels sample the map).
     this.map.on('idle', () => {
@@ -133,7 +138,31 @@ export class Stage {
   }
 
   setTimeline(tl: Timeline) {
+    if (tl !== this.tl) {
+      this.prefetched.clear()
+      this.prefetcher.reset()
+    }
     this.tl = tl
+  }
+
+  /** Request tiles for stops coming up within the next few seconds. */
+  private prefetchAhead(t: number) {
+    const tl = this.tl
+    if (!tl || !this.styleReady) return
+    const { w, h } = tl.design
+    tl.stops.forEach((st, i) => {
+      if (this.prefetched.has(i) || st.arriveT < t - 1000 || st.arriveT > t + 9000) return
+      this.prefetched.add(i)
+      const c: [number, number] = [st.stop.lng, st.stop.lat]
+      this.prefetcher.around(c, st.zoom, w, h, tl.pitch)
+      this.prefetcher.around(c, st.zoom - 1, w, h, tl.pitch)
+      // The zoomed-out middle of a long flight towards this stop.
+      const leg = tl.legs[i - 1]
+      if (leg && leg.bump > 0.5) {
+        const mid = leg.coords[Math.floor(leg.coords.length / 2)]
+        this.prefetcher.around(mid, leg.zMid, w, h, 0)
+      }
+    })
   }
 
   setPixelRatio(pr: number) {
@@ -171,12 +200,30 @@ export class Stage {
       W: this.tl!.design.w,
       H: this.tl!.design.h,
       project: (ll) => this.map.project(ll),
+      occluded: this.occlusionTest(),
       mapCanvas: this.map.getCanvas(),
       mapPixelRatio,
       style: this.project.style,
       anim: this.project.animation,
       darkMap: st.dark,
       attribution: st.attribution,
+    }
+  }
+
+  /**
+   * On the globe, a point is hidden behind it when projecting it to the screen and
+   * back lands somewhere else (the front surface at that pixel).
+   */
+  private occlusionTest(): (ll: [number, number]) => boolean {
+    const map = this.map
+    if (map.getProjection()?.type !== 'globe') return () => false
+    const D2R = Math.PI / 180
+    return (ll) => {
+      const q = map.unproject(map.project(ll))
+      const dLat = (q.lat - ll[1]) * D2R
+      const dLng = (q.lng - ll[0]) * D2R
+      const h = Math.sin(dLat / 2) ** 2 + Math.cos(ll[1] * D2R) * Math.cos(q.lat * D2R) * Math.sin(dLng / 2) ** 2
+      return 2 * Math.asin(Math.min(1, Math.sqrt(h))) > 1.5 * D2R
     }
   }
 
@@ -198,6 +245,7 @@ export class Stage {
   renderAt(t: number) {
     this.time = t
     if (!this.tl || this.exporting) return
+    this.prefetchAhead(t)
     const fs = renderStateAt(this.tl, t)
     this.last = fs
     this.applyCamera(fs)

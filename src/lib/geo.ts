@@ -104,3 +104,23 @@ export function geometryForMode(mode: TransportMode, a: LngLat, b: LngLat): LngL
       return straightLine(a, b)
   }
 }
+
+/**
+ * Bend a line sideways (in Mercator space) by `amount` × chord length at its middle,
+ * fading to zero at both ends. `refA`→`refB` defines which side is "positive",
+ * so A→B and B→A legs are pushed consistently.
+ */
+export function bendLine(coords: LngLat[], amount: number, refA: LngLat, refB: LngLat): LngLat[] {
+  if (!amount || coords.length < 2) return coords
+  const ax = mercX(refA[0]), ay = mercY(refA[1])
+  const bx = mercX(unwrapLng(refB[0], refA[0])), by = mercY(refB[1])
+  const dx = bx - ax, dy = by - ay
+  const len = Math.hypot(dx, dy)
+  if (len < 1e-9) return coords
+  const nx = dy / len, ny = -dx / len
+  const n = coords.length - 1
+  return coords.map(([lng, lat], i) => {
+    const k = Math.sin((Math.PI * i) / n) * len * amount
+    return [unmercX(mercX(lng) + nx * k), unmercY(mercY(lat) + ny * k)] as LngLat
+  })
+}

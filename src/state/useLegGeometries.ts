@@ -1,7 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { LegGeometry, LngLat, Project } from '../types'
-import { distanceKm, geometryForMode } from '../lib/geo'
+import { bendLine, distanceKm, geometryForMode } from '../lib/geo'
 import { ROAD_MODES } from '../lib/modes'
+import type { TransportMode } from '../types'
+
+const ROUTED_MODES: TransportMode[] = [...ROAD_MODES, 'train']
 import { fetchRoute, getCachedRoute, routeCacheKey } from '../lib/routing'
 import { legKey, legMode } from './project'
 
@@ -21,7 +24,7 @@ export function useLegGeometries(project: Project): LegGeometry[] {
       const b: LngLat = [to.lng, to.lat]
       const mode = legMode({ ...project, legs: legConfigs }, from, to)
       const base = { key: legKey(from.id, to.id), fromId: from.id, toId: to.id, mode, distanceKm: distanceKm(a, b), a, b }
-      if (ROAD_MODES.includes(mode)) {
+      if (ROUTED_MODES.includes(mode)) {
         const cached = getCachedRoute(mode, a, b)
         out.push(cached
           ? { ...base, coords: cached, status: 'ready' }
@@ -60,11 +63,25 @@ export function useLegGeometries(project: Project): LegGeometry[] {
     }
   }, [legs])
 
-  return useMemo(
-    () =>
-      resolved.map(({ routeKey, a: _a, b: _b, ...l }) =>
-        l.status === 'loading' && routeKey && failed.has(routeKey) ? { ...l, status: 'fallback' as const } : l,
-      ),
-    [resolved, failed],
-  )
+  return useMemo(() => {
+    // Repeated trips between the same two places get slightly offset arcs, so
+    // every flight stays visible instead of drawing on top of the previous one.
+    const seen = new Map<string, number>()
+    const pk = (p: LngLat) => `${p[0].toFixed(2)},${p[1].toFixed(2)}`
+    return resolved.map(({ routeKey, a, b, ...l }) => {
+      let out: LegGeometry = l.status === 'loading' && routeKey && failed.has(routeKey) ? { ...l, status: 'fallback' } : l
+      if (out.mode === 'plane' || out.mode === 'boat') {
+        const [ka, kb] = [pk(a), pk(b)]
+        const pair = ka < kb ? `${ka}|${kb}` : `${kb}|${ka}`
+        const k = seen.get(pair) ?? 0
+        seen.set(pair, k + 1)
+        if (k > 0) {
+          const step = Math.ceil(k / 2) * (k % 2 ? 1 : -1)
+          const [ra, rb] = ka < kb ? [a, b] : [b, a]
+          out = { ...out, coords: bendLine(out.coords, step * 0.05, ra, rb) }
+        }
+      }
+      return out
+    })
+  }, [resolved, failed])
 }
