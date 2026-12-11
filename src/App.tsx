@@ -77,6 +77,10 @@ export default function App() {
     if (import.meta.env.DEV) (window as unknown as { __rr: unknown }).__rr = { player, stage, timeline }
   }, [player, timeline])
 
+  useEffect(() => {
+    document.title = 'Create – RouteReel'
+  }, [])
+
   const openExport = () => {
     player.pause()
     setExportOpen(true)
