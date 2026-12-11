@@ -30,8 +30,17 @@ export async function searchPlaces(query: string, signal?: AbortSignal): Promise
   const q = query.trim()
   if (q.length < 2) return []
   const url = `https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=7&lang=en`
-  const res = await fetch(url, { signal })
-  if (!res.ok) throw new Error(`Search failed (${res.status})`)
+  let res: Response
+  try {
+    res = await fetch(url, { signal })
+    if (!res.ok) throw new Error(`Search failed (${res.status})`)
+  } catch (e) {
+    if ((e as Error)?.name === 'AbortError') throw e
+    // The public server occasionally hiccups: retry once.
+    await new Promise((r) => setTimeout(r, 700))
+    res = await fetch(url, { signal })
+    if (!res.ok) throw new Error(`Search failed (${res.status})`)
+  }
   const json = (await res.json()) as { features: PhotonFeature[] }
   const seen = new Set<string>()
   const out: PlaceResult[] = []

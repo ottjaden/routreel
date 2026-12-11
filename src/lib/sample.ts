@@ -2,13 +2,15 @@ import type { Project } from '../types'
 import { uid } from './id'
 
 export const DEFAULT_STYLE: Project['style'] = {
-  mapStyle: 'light',
-  lineColor: '#ff6b4a',
+  mapStyle: 'satellite',
+  lineColor: '#5cc8ff',
   lineWidth: 3,
   vehicleSize: 1,
   labelStyle: 'auto',
   font: 'Inter',
   trainTicks: true,
+  dashed: false,
+  highlightCountries: true,
 }
 
 export const DEFAULT_ANIMATION: Project['animation'] = {

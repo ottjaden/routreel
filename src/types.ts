@@ -22,7 +22,7 @@ export interface LegConfig {
   mode: TransportMode
 }
 
-export type MapStyleId = 'light' | 'dark' | 'colorful'
+export type MapStyleId = 'satellite' | 'light' | 'dark' | 'colorful'
 export type LabelStyle = 'auto' | 'light' | 'dark'
 export type FontId = 'Inter' | 'Poppins' | 'Playfair Display'
 
@@ -34,6 +34,10 @@ export interface StyleSettings {
   labelStyle: LabelStyle
   font: FontId
   trainTicks: boolean
+  /** Dashed lines for plane & boat legs. */
+  dashed: boolean
+  /** Tint visited countries on the map. */
+  highlightCountries: boolean
 }
 
 export interface AnimationSettings {

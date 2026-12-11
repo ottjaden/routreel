@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "@turf/turf": "^7.5.1",
+    "flag-icons": "^7.8.0",
     "maplibre-gl": "^6.22.0",
     "mp4-muxer": "^5.2.2",
     "react": "^19.3.1",
