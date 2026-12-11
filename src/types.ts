@@ -48,6 +48,8 @@ export interface AnimationSettings {
   showCounter: boolean
   showPhotos: boolean
   showDates: boolean
+  /** Show every place name again in the final overview. */
+  namesAtEnd: boolean
   endTitle: string
 }
 

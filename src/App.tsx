@@ -45,7 +45,7 @@ export default function App() {
   const timeline = useMemo(
     () => buildTimeline(project, legs),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [project.stops, project.export.aspect, project.animation.speed, project.animation.pitch, project.animation.showPhotos, legs],
+    [project.stops, project.export.aspect, project.animation.speed, project.animation.pitch, project.animation.showPhotos, project.animation.namesAtEnd, legs],
   )
 
   const [player] = useState(() => new Player())

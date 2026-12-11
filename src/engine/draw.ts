@@ -238,9 +238,9 @@ function drawLines(ctx: CanvasRenderingContext2D, tl: Timeline, fs: FrameState, 
 function drawPins(ctx: CanvasRenderingContext2D, fs: FrameState, env: DrawEnv) {
   for (const l of fs.labels) {
     const p = env.project(l.track.lngLat)
-    const a = easeOutBack(clamp01(l.appear))
+    const a = easeOutBack(clamp01(l.pin))
     ctx.save()
-    ctx.globalAlpha = clamp01(l.appear * 1.5)
+    ctx.globalAlpha = clamp01(l.pin * 1.5)
     // Highlight halo
     if (l.highlight > 0) {
       ctx.fillStyle = rgba(env.style.lineColor, 0.28 * l.highlight)
@@ -305,7 +305,7 @@ function drawLabels(ctx: CanvasRenderingContext2D, fs: FrameState, env: DrawEnv)
   const M = 8
 
   // 1) Measure every label.
-  const items = fs.labels.map((l, order) => {
+  const items = fs.labels.filter((l) => l.appear > 0).map((l, order) => {
     const { track } = l
     const p = env.project(track.lngLat)
     const hl = easeOutCubic(l.highlight)
@@ -412,6 +412,39 @@ function drawLabels(ctx: CanvasRenderingContext2D, fs: FrameState, env: DrawEnv)
     }
     ctx.restore()
   }
+}
+
+// ---------------------------------------------------------------------------
+// "+485 km" under the destination on arrival
+// ---------------------------------------------------------------------------
+
+function drawLegDistance(ctx: CanvasRenderingContext2D, fs: FrameState, env: DrawEnv) {
+  const d = fs.legDistance
+  if (!d) return
+  const p = env.project(d.lngLat)
+  const a = clamp01(d.appear)
+  const font = FONT_STACK[env.style.font]
+  const kmText = `+${Math.round(d.km * easeOutCubic(clamp01(a * 1.4))).toLocaleString('en-US')}`
+  ctx.save()
+  ctx.globalAlpha = easeOutCubic(a)
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'alphabetic'
+  const y = Math.min(env.H - 30, p.y + 52) + 8 * (1 - easeOutCubic(a))
+  ctx.font = `800 21px ${font}`
+  const w = ctx.measureText(kmText).width
+  ctx.font = `700 11px ${font}`
+  const uw = ctx.measureText(' km').width
+  const x0 = Math.max(10 + (w + uw) / 2, Math.min(env.W - 10 - (w + uw) / 2, p.x))
+  ctx.shadowColor = env.darkMap ? 'rgba(0,0,0,0.6)' : 'rgba(255,255,255,0.9)'
+  ctx.shadowBlur = 8
+  ctx.fillStyle = env.darkMap ? '#ffffff' : '#12151b'
+  ctx.font = `800 21px ${font}`
+  ctx.textAlign = 'left'
+  ctx.fillText(kmText, x0 - (w + uw) / 2, y)
+  ctx.font = `700 11px ${font}`
+  ctx.globalAlpha *= 0.8
+  ctx.fillText(' km', x0 - (w + uw) / 2 + w, y)
+  ctx.restore()
 }
 
 // ---------------------------------------------------------------------------
@@ -690,6 +723,7 @@ export function drawOverlay(ctx: CanvasRenderingContext2D, tl: Timeline, fs: Fra
   drawLines(ctx, tl, fs, env)
   drawPins(ctx, fs, env)
   drawLabels(ctx, fs, env)
+  drawLegDistance(ctx, fs, env)
   drawPhotos(ctx, fs, env)
   drawVehicle(ctx, fs, env)
   drawCounter(ctx, fs, env)

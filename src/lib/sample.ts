@@ -19,6 +19,7 @@ export const DEFAULT_ANIMATION: Project['animation'] = {
   showCounter: true,
   showPhotos: true,
   showDates: true,
+  namesAtEnd: true,
   endTitle: 'My 2026',
 }
 

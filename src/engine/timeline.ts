@@ -55,6 +55,8 @@ export interface LabelTrack {
   revealT: number
   /** Intervals during which this place is the "current" stop. */
   active: [number, number][]
+  /** Intervals during which the name is shown (only around the legs that touch it). */
+  visible: [number, number][]
   /** +1 = label to the right of the pin, -1 = left. */
   side: 1 | -1
 }
@@ -93,6 +95,7 @@ export interface Timeline {
   totalKm: number
   stopCount: number
   countryCount: number
+  showAllNamesAtEnd: boolean
 }
 
 const WORLD = 512
@@ -210,12 +213,16 @@ export function buildTimeline(project: Project, legGeoms: LegGeometry[]): Timeli
     // Reveal destination labels as soon as the leg towards them starts.
     const revealT = i === 0 ? 250 : (legs[i - 1]?.tStart ?? tm.arriveT) + 150
     const activeEnd = i === timings.length - 1 ? outroStart + 600 : tm.departT + 500
+    // The name stays until the vehicle is well on its way to the next stop, then fades.
+    const next = legs[i]
+    const visibleEnd = next ? next.tStart + Math.max(900, (next.tEnd - next.tStart) * 0.55) : outroStart + 900
     let l = labelMap.get(key)
     if (!l) {
-      l = { key, lngLat: [s.lng, s.lat], name: s.name, countryCode: s.countryCode, date: s.date, revealT, active: [], side: 1 }
+      l = { key, lngLat: [s.lng, s.lat], name: s.name, countryCode: s.countryCode, date: s.date, revealT, active: [], visible: [], side: 1 }
       labelMap.set(key, l)
     }
     l.active.push([i === 0 ? 250 : tm.arriveT, activeEnd])
+    l.visible.push([revealT, visibleEnd])
     if (i > 0 && s.date) l.date = s.date
   })
 
@@ -287,6 +294,7 @@ export function buildTimeline(project: Project, legGeoms: LegGeometry[]): Timeli
     totalKm: legs.reduce((s, l) => s + l.countKm, 0),
     stopCount: labelMap.size,
     countryCount: countryTimes.length,
+    showAllNamesAtEnd: project.animation.namesAtEnd,
   }
 }
 

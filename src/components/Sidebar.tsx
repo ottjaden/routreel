@@ -127,6 +127,7 @@ export function Sidebar({ project, legs, dispatch, onExport }: { project: Projec
           </Field>
           <div className="space-y-2.5">
             <Toggle label="Distance & country counter" checked={anim.showCounter} onChange={(v) => setAnim({ showCounter: v })} />
+            <Toggle label="Show all names at the end" checked={anim.namesAtEnd} onChange={(v) => setAnim({ namesAtEnd: v })} />
             <Toggle label="Show dates on arrival" checked={anim.showDates} onChange={(v) => setAnim({ showDates: v })} />
             <Toggle label="Show photos" checked={anim.showPhotos} onChange={(v) => setAnim({ showPhotos: v })} />
           </div>
